@@ -209,10 +209,10 @@ const okEmail = e => /^[^\s@<>()",;:]{1,64}@[a-z0-9.-]{1,190}\.[a-z]{2,}$/i.test
 function suggestUser(shop) { let x = String(shop || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]/g, '').slice(0, 16); if (!/^[a-z]/.test(x)) x = 'shop' + x; if (x.length < 4) x += String(rint(900) + 100); return x.slice(0, 20); }
 
 /* ================================================================ server */
-async function api(a, body) {
+async function api(a, body, ms) {
   if (!CFG.api || /YOUR|example/.test(CFG.api)) throw new Error('noApi');
   const ctl = 'AbortController' in window ? new AbortController() : null;
-  const timer = ctl ? setTimeout(() => ctl.abort(), 30000) : 0;
+  const timer = ctl ? setTimeout(() => ctl.abort(), ms || 30000) : 0;
   try {
     const r = await fetch(CFG.api, { method: 'POST', body: JSON.stringify(Object.assign({ a }, body)), signal: ctl ? ctl.signal : undefined, redirect: 'follow' });
     if (!r.ok) throw new Error('server');
@@ -663,8 +663,21 @@ async function openApp(sess, keyB64) {
       const r = await api('removeDevice', { u: sess.u, proof: sess.proof, dev: DEV, target: id });
       if (!r.ok) throw new Error(r.err); return r;
     },
-    credText(c) { return tr('credMsg', { shop: cache.shop.name, id: cache.shop.id, u: c.uname, p: c.pin, link: location.origin + location.pathname }); }
+    credText(c) { return tr('credMsg', { shop: cache.shop.name, id: cache.shop.id, u: c.uname, p: c.pin, link: location.origin + location.pathname }); },
+    // 2.2 (2026-12-16): online backup. The app sends only changed parts; the helper keeps them in Google Drive.
+    backup: Object.freeze({
+      put: parts => bkCall('bkPut', { parts }, 120000),
+      done: m => bkCall('bkDone', { m }, 90000),
+      list: () => bkCall('bkList', {}, 60000),
+      get: (from, names) => bkCall('bkGet', { from, names }, 120000)
+    })
   };
+  async function bkCall(a, body, ms) {
+    if (navigator.onLine === false) throw new Error('offline');
+    const r = await api(a, Object.assign({ u: sess.u, proof: sess.proof, dev: DEV }, body), ms);
+    if (!r.ok) throw new Error(r.err || 'server');
+    return r;
+  }
   window.SHOP_AUTH = Object.freeze(AUTH);
   window.SHOP_PWA = 1;
   // lock when the app comes back after a while (Android tells us how long it was away)
